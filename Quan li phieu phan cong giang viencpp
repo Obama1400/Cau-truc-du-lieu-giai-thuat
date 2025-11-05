@@ -1,1 +1,1185 @@
+#include <iostream>
+#include <string>
+#include <vector>
+#include <map>
+#include <list>
+#include <stack>
+#include <queue>
+#include <algorithm>
+#include <iomanip>
+#include <cstring>
+#include <sstream>
+#include <set>
+#include <tuple>
+#include <cmath> 
+#include <utility> 
 
+using namespace std;
+
+// =================================================================
+// 1. STRUCTS VA CTDL CO BAN
+// =================================================================
+
+struct GiangVien { string maGV, hoTen, hocHam, hocVi, boMon; };
+
+// DSLK KEP cho Giang Vien
+struct GiangVienNode {
+    GiangVien data;
+    GiangVienNode *prev, *next;
+};
+struct MonHoc {
+    string maMH;
+    string tenMH;
+    int soTinChi;
+    int soTietLyThuyet;
+    int soTietThucHanh;
+    string hocKyNam;
+    int tongSoTiet() const { return soTietLyThuyet + soTietThucHanh; }
+    // Constructor m?c d?nh c?n thi?t cho vi?c tra c?u trong map
+    MonHoc(string ma="", string ten="", int tc=0, int lt=0, int th=0, string hk="N/A") 
+        : maMH(ma), tenMH(ten), soTinChi(tc), soTietLyThuyet(lt), soTietThucHanh(th), hocKyNam(hk) {}
+};
+
+struct LopHoc { 
+    string maLop, lichHoc, phongHoc; 
+    // Constructor m?c d?nh
+    LopHoc(string ma="", string lich="", string phong="") : maLop(ma), lichHoc(lich), phongHoc(phong) {}
+};
+
+// DSLK DON cho Chi tiet Phan Cong (Ben trong Phieu Phan Cong)
+struct PhanCongNode {
+    string maGV, maMH, maLop;
+    PhanCongNode* next;
+};
+
+// Phieu Phan Cong
+struct PhieuPhanCong {
+    string maPhieu;
+    string hocKyNamHoc;
+    string maGV;
+    PhanCongNode* headChiTiet; // DSLK Don cho chi tiet
+    int tongTinChi;
+    int tongSoTiet;
+    // Constructor m?c d?nh 
+    PhieuPhanCong() : maPhieu(""), hocKyNamHoc(""), maGV(""), headChiTiet(NULL), tongTinChi(0), tongSoTiet(0) {}
+};
+
+// BST Node cho Phieu Phan Cong
+struct PhieuPhanCongNode {
+    PhieuPhanCong data;
+    PhieuPhanCongNode *left, *right;
+    PhieuPhanCongNode(const PhieuPhanCong& p) : data(p), left(NULL), right(NULL) {}
+};
+
+// STRUCT CHO BAO CAO THONG KE
+struct ReportEntry {
+    string maGV;
+    string hoTen;
+    int tongTC;
+    int tongTiet;
+    // B? sung d? luu chi ti?t các môn h?c dã d?y
+    vector<pair<string, string>> chiTietPhanCong; // <Ten Mon Hoc, Ma Lop>
+};
+
+// CTDL HO TRO TKB (CHUC NANG 10)
+enum BuoiHoc { NONE = 0, SANG = 1, CHIEU = 2, TOI = 3 };
+struct TKBEntryBuoi { string tenMonHoc = ""; string tenGiangVien = ""; string phongHoc = ""; };
+
+// =================================================================
+// 2. CAC BIEN TOAN CUC VA CTDL TONG HOP
+// =================================================================
+GiangVienNode* headGiangVien = NULL;
+GiangVienNode* tailGiangVien = NULL;
+map<string, GiangVien> giangVienMap; 
+map<string, MonHoc> monHocMap; 
+map<string, LopHoc> lopHocMap; 
+PhieuPhanCongNode* rootPhieuBST = NULL; 
+stack<string> historyStack; 
+queue<string> reportQueuePlaceholder; 
+map<int, TKBEntryBuoi[4]> TKBToanTruong_SingleSheet; 
+
+// =================================================================
+// 3. PROTOTYPES VA HAM HO TRO CO BAN
+// =================================================================
+// Ham BST co ban
+PhieuPhanCongNode* insertPhieuBST(PhieuPhanCongNode* root, const PhieuPhanCong& newPhieu);
+PhieuPhanCongNode* searchPhieuBST(PhieuPhanCongNode* root, const string& maPhieu);
+PhieuPhanCongNode* findMinNode(PhieuPhanCongNode* node);
+PhieuPhanCongNode* deletePhieuBST(PhieuPhanCongNode* root, const string& maPhieu);
+
+// Ham them du lieu
+void themGiangVien(const GiangVien& gv);
+void themMonHoc(const MonHoc& mh);
+void themLopHoc(const LopHoc& lh);
+void themChiTiet(PhieuPhanCong* phieu, const string& maGV, const string& maMH, const string& maLop);
+void themPhieuPhanCong(const PhieuPhanCong& newPhieu);
+
+// Ham ho tro khac
+void initialData();
+PhieuPhanCong* timPhieuTheoKey(const string& key);
+void parseLichHoc(const string& lichHoc, int& ngay, int& tietStart, int& tietEnd);
+bool isHocKyNamFormatValid(const string& s);
+void deleteChiTiet(PhanCongNode* head);
+string formatHoTen(const string& hoTen, int width); // H? tr? ch?ng tràn c?t tên
+
+// Ham so sanh cho chuc nang 6
+bool compareReportEntries(const ReportEntry& a, const ReportEntry& b);
+void collectReportData(PhieuPhanCongNode* root, map<string, ReportEntry>& reportMap);
+
+// Hàm in Chi ti?t Phi?u
+void printPhieuChiTiet(const PhieuPhanCong& p);
+
+
+// =================================================================
+// 4. DINH NGHIA CAC HAM HO TRO (BST, Thao tac)
+// =================================================================
+
+// Hàm h? tr? format h? tên (Ch?ng tràn c?t)
+string formatHoTen(const string& hoTen, int width) {
+    if (hoTen.length() <= width) {
+        return hoTen;
+    }
+    return hoTen.substr(0, width - 3) + "..."; 
+}
+
+PhieuPhanCongNode* insertPhieuBST(PhieuPhanCongNode* root, const PhieuPhanCong& newPhieu) {
+    if (root == NULL) { return new PhieuPhanCongNode(newPhieu); }
+    if (newPhieu.maPhieu < root->data.maPhieu) { root->left = insertPhieuBST(root->left, newPhieu); }
+    else if (newPhieu.maPhieu > root->data.maPhieu) { root->right = insertPhieuBST(root->right, newPhieu); }
+    return root;
+}
+
+void themPhieuPhanCong(const PhieuPhanCong& newPhieu) {
+    rootPhieuBST = insertPhieuBST(rootPhieuBST, newPhieu);
+}
+
+PhieuPhanCongNode* searchPhieuBST(PhieuPhanCongNode* root, const string& maPhieu) {
+    if (root == NULL || root->data.maPhieu == maPhieu) { return root; }
+    if (maPhieu < root->data.maPhieu) { return searchPhieuBST(root->left, maPhieu); }
+    return searchPhieuBST(root->right, maPhieu);
+}
+
+PhieuPhanCong* timPhieuTheoKey(const string& key) {
+    PhieuPhanCongNode* node = searchPhieuBST(rootPhieuBST, key);
+    return (node != NULL) ? &(node->data) : NULL;
+}
+
+PhieuPhanCongNode* findMinNode(PhieuPhanCongNode* node) {
+    PhieuPhanCongNode* current = node;
+    while (current && current->left != NULL) {
+        current = current->left;
+    }
+    return current;
+}
+
+void deleteChiTiet(PhanCongNode* head) {
+    PhanCongNode* current = head;
+    PhanCongNode* next;
+    while (current != NULL) {
+        next = current->next;
+        delete current;
+        current = next;
+    }
+}
+
+// HÀM ÐÃ ÐU?C S?A L?I LOGIC: B? sung 'return root;' ? cu?i kh?i else
+PhieuPhanCongNode* deletePhieuBST(PhieuPhanCongNode* root, const string& maPhieu) {
+    if (root == NULL) return root;
+
+    if (maPhieu < root->data.maPhieu) {
+        root->left = deletePhieuBST(root->left, maPhieu);
+    }
+    else if (maPhieu > root->data.maPhieu) {
+        root->right = deletePhieuBST(root->right, maPhieu);
+    }
+    else {
+        // Node có m?t ho?c không có con
+        if (root->left == NULL) {
+            PhieuPhanCongNode* temp = root->right;
+            deleteChiTiet(root->data.headChiTiet); 
+            delete root;
+            return temp;
+        }
+        else if (root->right == NULL) {
+            PhieuPhanCongNode* temp = root->left;
+            deleteChiTiet(root->data.headChiTiet); 
+            delete root;
+            return temp;
+        }
+
+        // Node có hai con
+        PhieuPhanCongNode* temp = findMinNode(root->right);
+
+        // Copy n?i dung 
+        root->data.maPhieu = temp->data.maPhieu;
+        root->data.hocKyNamHoc = temp->data.hocKyNamHoc;
+        root->data.maGV = temp->data.maGV;
+        root->data.tongTinChi = temp->data.tongTinChi;
+        root->data.tongSoTiet = temp->data.tongSoTiet;
+
+        // Chuy?n con tr? DSLK chi ti?t c?a temp sang root (sau khi dã d?n d?p chi ti?t cu c?a root)
+        deleteChiTiet(root->data.headChiTiet);
+        root->data.headChiTiet = temp->data.headChiTiet;
+        temp->data.headChiTiet = NULL; // Ngan temp xóa chi ti?t này
+
+        // Xóa node th? ch? trong cây con bên ph?i
+        root->right = deletePhieuBST(root->right, temp->data.maPhieu);
+    }
+    return root; // Ðã s?a l?i: Thêm 'return root;'
+}
+
+void themGiangVien(const GiangVien& gv) {
+    giangVienMap[gv.maGV] = gv;
+    GiangVienNode* newNode = new GiangVienNode();
+    newNode->data = gv;
+    newNode->prev = NULL;
+    newNode->next = headGiangVien;
+
+    if (headGiangVien != NULL) { headGiangVien->prev = newNode; }
+    else { tailGiangVien = newNode; }
+    headGiangVien = newNode;
+}
+
+void themMonHoc(const MonHoc& mh) { monHocMap[mh.maMH] = mh; }
+
+void themLopHoc(const LopHoc& lh) { lopHocMap[lh.maLop] = lh; }
+
+void themChiTiet(PhieuPhanCong* phieu, const string& maGV, const string& maMH, const string& maLop) {
+    PhanCongNode* newNode = new PhanCongNode();
+    newNode->maGV = maGV;
+    newNode->maMH = maMH;
+    newNode->maLop = maLop;
+    newNode->next = phieu->headChiTiet;
+    phieu->headChiTiet = newNode;
+
+    if (monHocMap.count(maMH)) {
+        phieu->tongTinChi += monHocMap[maMH].soTinChi;
+        phieu->tongSoTiet += monHocMap[maMH].tongSoTiet();
+    }
+}
+
+bool isHocKyNamFormatValid(const string& s) {
+    if (s.length() < 7 || s.find('-') == string::npos) return false;
+    size_t dashPos = s.find('-');
+    if (dashPos == 0) return false;
+
+    string yearStr = s.substr(dashPos + 1);
+    if (yearStr.length() != 4) return false;
+
+    for (char c : yearStr) {
+        if (!isdigit(c)) return false;
+    }
+    return true;
+}
+
+void parseLichHoc(const string& lichHoc, int& ngay, int& tietStart, int& tietEnd) {
+    ngay = 0; tietStart = 0; tietEnd = 0;
+
+    if (lichHoc.find("Thu 2") != string::npos) ngay = 2;
+    else if (lichHoc.find("Thu 3") != string::npos) ngay = 3;
+    else if (lichHoc.find("Thu 4") != string::npos) ngay = 4;
+    else if (lichHoc.find("Thu 5") != string::npos) ngay = 5;
+    else if (lichHoc.find("Thu 6") != string::npos) ngay = 6;
+    else if (lichHoc.find("Thu 7") != string::npos) ngay = 7;
+    else if (lichHoc.find("Chu Nhat") != string::npos || lichHoc.find("CN") != string::npos) ngay = 8;
+
+    size_t start = lichHoc.find('(');
+    size_t end = lichHoc.find(')');
+
+    if (start != string::npos && end != string::npos && end > start) {
+        string tietStr = lichHoc.substr(start + 1, end - start - 1);
+        size_t dash = tietStr.find('-');
+        if (dash != string::npos) {
+            try {
+                tietStart = stoi(tietStr.substr(0, dash));
+                tietEnd = stoi(tietStr.substr(dash + 1));
+            } catch (...) { }
+        }
+    }
+}
+
+
+// =================================================================
+// 5. DINH NGHIA CAC HAM CHUC NANG (1-10)
+// =================================================================
+
+// -----------------------------------------------------------------
+// CHUC NANG 1: NHAP VA LUU DU LIEU (KHÔNG Ð?I)
+// -----------------------------------------------------------------
+void nhapGiangVienMoi() {
+    GiangVien gv;
+    cout << "\n--- NHAP GIANG VIEN MOI ---\n";
+    cout << "Ma GV: "; getline(cin, gv.maGV);
+    if (gv.maGV.empty() || giangVienMap.count(gv.maGV)) { cout << "[LOI]: Ma GV khong hop le hoac da ton tai.\n"; return; }
+
+    cout << "Ho Ten: "; getline(cin, gv.hoTen);
+    cout << "Hoc Ham: "; getline(cin, gv.hocHam);
+    cout << "Hoc Vi: "; getline(cin, gv.hocVi);
+    cout << "Bo Mon: "; getline(cin, gv.boMon);
+
+    themGiangVien(gv);
+    cout << ">> DA THEM thanh cong Giang vien " << gv.hoTen << ".\n";
+    historyStack.push("Them GV: " + gv.maGV);
+}
+
+void nhapMonHocMoi() {
+    MonHoc mh;
+    cout << "\n--- NHAP MON HOC MOI ---\n";
+    cout << "Ma MH: "; getline(cin, mh.maMH);
+    if (mh.maMH.empty() || monHocMap.count(mh.maMH)) { cout << "[LOI]: Ma MH khong hop le hoac da ton tai.\n"; return; }
+
+    cout << "Ten MH: "; getline(cin, mh.tenMH);
+
+    // Nhap so nguyen co kiem tra
+    cout << "So Tin Chi: ";
+    if (!(cin >> mh.soTinChi)) { cin.clear(); cin.ignore(10000, '\n'); cout << "[LOI]: Du lieu khong hop le.\n"; return; }
+    cout << "So Tiet Ly Thuyet: ";
+    if (!(cin >> mh.soTietLyThuyet)) { cin.clear(); cin.ignore(10000, '\n'); cout << "[LOI]: Du lieu khong hop le.\n"; return; }
+    cout << "So Tiet Thuc Hanh: ";
+    if (!(cin >> mh.soTietThucHanh)) { cin.clear(); cin.ignore(10000, '\n'); cout << "[LOI]: Du lieu khong hop le.\n"; return; }
+    cin.ignore();
+
+    mh.hocKyNam = "N/A";
+
+    themMonHoc(mh);
+    cout << ">> DA THEM thanh cong Mon hoc " << mh.tenMH << ".\n";
+    historyStack.push("Them MH: " + mh.maMH);
+}
+
+void nhapLopHocMoi() {
+    LopHoc lh;
+    cout << "\n--- NHAP LOP HOC MOI ---\n";
+    cout << "Ma Lop: "; getline(cin, lh.maLop);
+    if (lh.maLop.empty() || lopHocMap.count(lh.maLop)) { cout << "[LOI]: Ma Lop khong hop le hoac da ton tai.\n"; return; }
+
+    cout << "Lich Hoc (VD: Thu 2 (1-3)): "; getline(cin, lh.lichHoc);
+    cout << "Phong Hoc (VD: P_A301): "; getline(cin, lh.phongHoc);
+
+    themLopHoc(lh);
+    cout << ">> DA THEM thanh cong Lop hoc " << lh.maLop << ".\n";
+    historyStack.push("Them Lop: " + lh.maLop);
+}
+
+void nhapPhieuPhanCongMoi() {
+    PhieuPhanCong p;
+    string maGV_ct, maMH, maLop; // Dùng maGV_ct d? nh?p chi ti?t
+    char choice;
+
+    cout << "\n--- NHAP PHIEU PHAN CONG MOI ---\n";
+    cout << "Ma Phieu (VD: PPC004): "; getline(cin, p.maPhieu);
+    if (p.maPhieu.empty() || searchPhieuBST(rootPhieuBST, p.maPhieu)) { cout << "[LOI]: Ma Phieu khong hop le hoac da ton tai.\n"; return; }
+
+    cout << "Hoc Ky-Nam Hoc (VD: HKII-2024): "; getline(cin, p.hocKyNamHoc);
+    if (!isHocKyNamFormatValid(p.hocKyNamHoc)) {
+        cout << "[CANH BAO] Dinh dang khong chuan (nen la HK..-YYYY).\n";
+    }
+
+    cout << "Ma Giang Vien phu trach chinh: "; getline(cin, p.maGV);
+    if (!giangVienMap.count(p.maGV)) {
+        cout << "[LOI] Ma GV phu trach chinh khong ton tai. Khong the tao phieu.\n"; return;
+    }
+
+    // Nh?p mã GV chi ti?t cho Phieu
+    maGV_ct = p.maGV;
+
+    // Ph?i thêm Phieu vào BST tru?c khi thêm chi ti?t
+    themPhieuPhanCong(p); 
+    PhieuPhanCong* currentP = timPhieuTheoKey(p.maPhieu);
+    if (!currentP) return;
+
+    cout << "\n--- THEM CHI TIET PHAN CONG CHO PHIEU " << p.maPhieu << " ---\n";
+    do {
+        cout << "  Ma Mon Hoc: "; getline(cin, maMH);
+        if (!monHocMap.count(maMH)) {
+            cout << "  [LOI] Ma Mon Hoc khong ton tai. Bo qua chi tiet nay.\n";
+        } else {
+            cout << "  Ma Lop: "; getline(cin, maLop);
+            if (!lopHocMap.count(maLop)) {
+                cout << "  [LOI] Ma Lop khong ton tai. Bo qua chi tiet nay.\n";
+            } else {
+                themChiTiet(currentP, maGV_ct, maMH, maLop); // Dùng maGV_ct
+            }
+        }
+        cout << "Tiep tuc them chi tiet khac cho phieu nay? (y/n): ";
+        cin >> choice;
+        cin.ignore();
+    } while (choice == 'y' || choice == 'Y');
+
+    cout << ">> Hoan tat nhap Phieu Phan Cong " << p.maPhieu << ".\n";
+    historyStack.push("Tao Phieu PC: " + p.maPhieu);
+}
+
+void nhapDuLieuTongHop() {
+    int subChoice;
+    do {
+        cout << "\n--- CHUC NANG 1: NHAP DU LIEU ---\n";
+        cout << "1. Nhap Giang Vien moi(DSLK KEP)\n";
+        cout << "2. Nhap Mon Hoc moi\n";
+        cout << "3. Nhap Lop Hoc moi\n";
+        cout << "4. Nhap PHIEU PHAN CONG moi(DSLK DON)\n";
+        cout << "0. Quay lai Menu chinh\n";
+        cout << "Lua chon: ";
+        if (!(cin >> subChoice)) {
+            cin.clear(); cin.ignore(10000, '\n'); cout << "Lua chon khong hop le.\n"; continue;
+        }
+        cin.ignore();
+
+        switch (subChoice) {
+            case 1: nhapGiangVienMoi(); break;
+            case 2: nhapMonHocMoi(); break;
+            case 3: nhapLopHocMoi(); break;
+            case 4: nhapPhieuPhanCongMoi(); break;
+            case 0: break;
+            default: cout << "Lua chon khong hop le.\n"; break;
+        }
+    } while (subChoice != 0);
+}
+
+// -----------------------------------------------------------------
+// CHUC NANG 2: IN DANH SACH GIANG VIEN (KHÔNG Ð?I)
+// -----------------------------------------------------------------
+void inTatCaGiangVien(bool daoNguoc = false) {
+    if (headGiangVien == NULL) { cout << ">> Danh sach Giang vien rong.\n"; return; }
+    cout << "\n--- IN DANH SACH GIANG VIEN (" << (daoNguoc ? "DUYET NGUOC" : "DUYET XUOI") << ") ---\n";
+    cout << left << setw(10) << "Ma GV" << setw(30) << "Ho Ten" << setw(15) << "Hoc Ham" << setw(15) << "Hoc Vi" << setw(15) << "Bo Mon" << endl;
+    cout << "--------------------------------------------------------------------------------\n";
+
+    GiangVienNode* current = daoNguoc ? tailGiangVien : headGiangVien;
+    while (current != NULL) {
+        const GiangVien& gv = current->data;
+        cout << left << setw(10) << gv.maGV << setw(30) << gv.hoTen << setw(15) << gv.hocHam << setw(15) << gv.hocVi << setw(15) << gv.boMon << endl;
+        current = daoNguoc ? current->prev : current->next;
+    }
+    cout << "--------------------------------------------------------------------------------\n";
+}
+
+// -----------------------------------------------------------------
+// CHUC NANG 3: IN DANH SACH MON HOC (KHÔNG Ð?I)
+// -----------------------------------------------------------------
+//void inDanhSachMonHoc() {
+//    cout << "\n--- CHUC NANG 3: IN DANH SACH MON HOC ---\n";
+//    map<string, MonHoc> monHocDaPhanCong;
+//    
+//    // 1. Trích xu?t Mã Môn h?c t? t?t c? các Phi?u Phân Công (duy?t BST)
+//    stack<PhieuPhanCongNode*> nodeStack;
+//    if (rootPhieuBST) nodeStack.push(rootPhieuBST);
+//
+//    while (!nodeStack.empty()) {
+//        PhieuPhanCongNode* current = nodeStack.top();
+//        nodeStack.pop();
+//
+//        if (current->right) nodeStack.push(current->right);
+//        if (current->left) nodeStack.push(current->left);
+//
+//        PhanCongNode* ct = current->data.headChiTiet;
+//        while (ct) {
+//            if (monHocMap.count(ct->maMH)) {
+//                monHocDaPhanCong[ct->maMH] = monHocMap.at(ct->maMH);
+//            }
+//            ct = ct->next;
+//        }
+//    }
+//
+//    if (monHocDaPhanCong.empty()) {
+//        cout << ">> Khong co mon hoc nao duoc phan cong.\n";
+//        return;
+//    }
+//
+//    // 2. In danh sách
+//    cout << "\n[DANH SACH MON HOC DA DUOC PHAN CONG]\n";
+//    cout << "------------------------------------------------------------------\n";
+//    cout << left << setw(5) << "STT" << setw(10) << "| MA MH" << setw(40) << "| TEN MON HOC" << setw(5) << "| TC" << endl;
+//    cout << "------------------------------------------------------------------\n";
+//
+//    int stt = 1;
+//    for (const auto& pair : monHocDaPhanCong) {
+//        const MonHoc& mh = pair.second;
+//        
+//        cout << right << setw(4) << stt++ << left 
+//             << "| " << setw(8) << mh.maMH 
+//             << "| " << setw(38) << mh.tenMH 
+//             << "| " << setw(5) << mh.soTinChi << endl;
+//    }
+//
+//    cout << "------------------------------------------------------------------\n";
+//    cout << "TONG SO MON HOC KHAC NHAU DA PHAN CONG: " << monHocDaPhanCong.size() << endl;
+//    historyStack.push("In Danh sach Mon Hoc chi tiet");
+//}
+
+
+//Chuc Nang 3 moi in tat ca ma mon hoc da ton tai
+void inDanhSachMonHoc() {
+    cout << "\n--- CHUC NANG 3: IN DANH SACH TAT CA MON HOC DANG TON TAI ---\n";
+    
+    // **LOAI BO:** Phan duyet BST PhieuPhanCong de trich xuat mon hoc da phan cong.
+    // **THAY THE:** Su dung truc tiep map chua tat ca mon hoc: 'monHocMap'
+    
+    if (monHocMap.empty()) {
+        cout << ">> Hien tai khong co mon hoc nao duoc luu tru trong he thong.\n";
+        return;
+    }
+
+    // 1. In danh sách T?T C? các môn h?c t?n t?i (du?c luu trong monHocMap)
+    cout << "\n[DANH SACH TAT CA MON HOC TRONG HE THONG]\n";
+    cout << "------------------------------------------------------------------\n";
+    cout << left << setw(5) << "STT" << setw(10) << "| MA MH" << setw(40) << "| TEN MON HOC" << setw(5) << "| TC" << endl;
+    cout << "------------------------------------------------------------------\n";
+
+    int stt = 1;
+    // Duyet qua map monHocMap toan cuc
+    for (const auto& pair : monHocMap) { 
+        const MonHoc& mh = pair.second;
+        
+        cout << right << setw(4) << stt++ << left 
+             << "| " << setw(8) << mh.maMH 
+             << "| " << setw(38) << mh.tenMH 
+             << "| " << setw(5) << mh.soTinChi << endl;
+    }
+
+    cout << "------------------------------------------------------------------\n";
+    cout << "TONG SO MON HOC DANG TON TAI: " << monHocMap.size() << endl;
+    historyStack.push("In Danh sach TAT CA Mon Hoc");
+}
+
+// -----------------------------------------------------------------
+// CHUC NANG 4 & 5: IN & TIM KIEM PHIEU PC (BST) 
+// -----------------------------------------------------------------
+
+// Hàm in Chi ti?t Phi?u (ÐÃ C?P NH?T B? C?C)
+void printPhieuChiTiet(const PhieuPhanCong& p) {
+    string hoTenGV = giangVienMap.count(p.maGV) ? giangVienMap.at(p.maGV).hoTen : "Khong ro";
+    string hocVi = giangVienMap.count(p.maGV) ? giangVienMap.at(p.maGV).hocVi : "N/A";
+    string boMon = giangVienMap.count(p.maGV) ? giangVienMap.at(p.maGV).boMon : "N/A";
+    
+    // In ph?n T?ng quát c?a Phi?u
+    cout << "\n==================================================================================================\n";
+    cout << "PHIEU PHAN CONG GIANG DAY: " << p.maPhieu << " (" << p.hocKyNamHoc << ")\n";
+    cout << "Giang vien: " << hoTenGV << " | Hoc vi: " << hocVi << " | Bo mon: " << boMon << endl;
+    cout << "Tong so tin chi: " << p.tongTinChi << " | Tong so tiet: " << p.tongSoTiet << endl;
+    
+    // In Header chi ti?t
+    cout << "--------------------------------------------------------------------------------------------------\n";
+    cout << left << setw(10) << "Ma MH" << "| " << setw(26) << "Ten Mon Hoc" << "| " << setw(7) << "Ma Lop" 
+         << "| " << setw(3) << "TC" << "| " << setw(3) << "LT" << "| " << setw(3) << "TH" 
+         << "| " << setw(13) << "Lich Hoc" << "| " << "Phong" << endl;
+    cout << "--------------------------------------------------------------------------------------------------\n";
+
+    // In Chi ti?t các môn h?c
+    PhanCongNode* ct = p.headChiTiet;
+    while (ct) {
+        const MonHoc& mh = monHocMap.count(ct->maMH) ? monHocMap.at(ct->maMH) : MonHoc{"N/A", "Mon Khong Ton Tai", 0, 0, 0, "N/A"};
+        const LopHoc& lh = lopHocMap.count(ct->maLop) ? lopHocMap.at(ct->maLop) : LopHoc{"N/A", "Lich Khong Ro", "Phong Khong Ro"};
+
+        cout << left << setw(10) << ct->maMH << "| " 
+             << setw(26) << mh.tenMH << "| " 
+             << setw(7) << ct->maLop << "| " 
+             << right << setw(3) << mh.soTinChi << "| " 
+             << right << setw(3) << mh.soTietLyThuyet << "| " 
+             << right << setw(3) << mh.soTietThucHanh << "| " 
+             << left << setw(13) << lh.lichHoc << "| " 
+             << lh.phongHoc << endl;
+             
+        ct = ct->next;
+    }
+    cout << "==================================================================================================\n";
+}
+
+void inTatCaPhieuBST(PhieuPhanCongNode* root) {
+    if (root == NULL) return;
+
+    inTatCaPhieuBST(root->left);
+    printPhieuChiTiet(root->data);
+    inTatCaPhieuBST(root->right);
+}
+
+void timPhieu() {
+    string maPhieu;
+    cout << "\n--- CHUC NANG 5: TIM KIEM PHIEU PHAN CONG (BST) ---\n";
+    cout << "Nhap Ma Phieu Phan Cong can tim: ";
+    getline(cin, maPhieu);
+
+    PhieuPhanCongNode* node = searchPhieuBST(rootPhieuBST, maPhieu);
+
+    if (node) {
+        cout << ">> TIM THAY Phieu Phan Cong co ma: " << maPhieu << endl;
+        printPhieuChiTiet(node->data);
+        historyStack.push("Tim Phieu PC: " + maPhieu);
+    } else {
+        cout << ">> Khong tim thay Phieu Phan Cong co ma: " << maPhieu << endl;
+    }
+}
+
+
+// -----------------------------------------------------------------
+// CHUC NANG 6: XUAT BAO CAO THONG KE (ÐÃ C?P NH?T B? C?C)
+// -----------------------------------------------------------------
+
+bool compareReportEntries(const ReportEntry& a, const ReportEntry& b) {
+    return a.tongTiet > b.tongTiet;
+}
+
+void collectReportData(PhieuPhanCongNode* root, map<string, ReportEntry>& reportMap) {
+    if (root == NULL) return;
+    collectReportData(root->left, reportMap);
+    
+    const PhieuPhanCong& p = root->data;
+    string maGV = p.maGV;
+    if (giangVienMap.count(maGV)) {
+        if (reportMap.find(maGV) == reportMap.end()) {
+            reportMap[maGV].maGV = maGV;
+            reportMap[maGV].hoTen = giangVienMap[maGV].hoTen;
+            reportMap[maGV].tongTC = 0;
+            reportMap[maGV].tongTiet = 0;
+        }
+        reportMap[maGV].tongTC += p.tongTinChi;
+        reportMap[maGV].tongTiet += p.tongSoTiet;
+
+        // Thu th?p chi ti?t các môn h?c (Phân công)
+        PhanCongNode* ct = p.headChiTiet;
+        while(ct) {
+            string tenMH = monHocMap.count(ct->maMH) ? monHocMap.at(ct->maMH).tenMH : "MH Khong ro";
+            // Ch? thêm môn/l?p vào báo cáo n?u là phân công chính (maGV trong chi ti?t = maGV c?a phi?u)
+            if (ct->maGV == p.maGV) { 
+                reportMap[maGV].chiTietPhanCong.emplace_back(tenMH, ct->maLop);
+            }
+            ct = ct->next;
+        }
+    }
+    collectReportData(root->right, reportMap);
+}
+
+//void xuatBaoCaoThongKe() {
+//    cout << "\n--- CHUC NANG 6: XUAT BAO CAO THONG KE ---\n";
+//    map<string, ReportEntry> reportMap;
+//    collectReportData(rootPhieuBST, reportMap);
+//    
+//    if (reportMap.empty()) {
+//        cout << ">> Khong co du lieu phan cong de xuat bao cao.\n";
+//        return;
+//    }
+//    
+//    vector<ReportEntry> finalReport;
+//    for (map<string, ReportEntry>::const_iterator it = reportMap.begin(); it != reportMap.end(); ++it) {
+//        finalReport.push_back(it->second);
+//    }
+//    
+//    std::sort(finalReport.begin(), finalReport.end(), compareReportEntries);
+//
+//    // Ð?nh nghia d? r?ng c?t
+//    const int W_STT = 4;
+//    const int W_MA_GV = 8;
+//    const int W_HO_TEN = 25; 
+//    const int W_TONG_TC = 10;
+//    const int W_TONG_TIET = 10;
+//    const int TOTAL_WIDTH = W_STT + W_MA_GV + W_HO_TEN + W_TONG_TC + W_TONG_TIET + 10; // Ðã tính thêm kho?ng tr?ng và c?t d?c
+//    
+//    // 1. In Header
+//    cout << "\n[BAO CAO THONG KE THEO GIANG VIEN (Sap xep theo Tong tiet)]\n";
+//    
+//    cout << std::setfill('-') << std::setw(TOTAL_WIDTH) << "-" << std::endl;
+//    cout << std::setfill(' ');
+//    
+//    cout << left << setw(W_STT) << "STT" << "| " 
+//         << setw(W_MA_GV) << "Ma GV" << "| "
+//         << setw(W_HO_TEN) << "Ho Ten" << "| "
+//         << right << setw(W_TONG_TC) << "Tong TC" << "| "
+//         << right << setw(W_TONG_TIET) << "Tong Tiet" << " |" << endl;
+//    
+//    cout << std::setfill('-') << std::setw(TOTAL_WIDTH) << "-" << std::endl; 
+//    cout << std::setfill(' '); 
+//
+//    int stt = 1;
+//    for (const auto& entry : finalReport) {
+//        // Ð?nh d?ng l?i tên n?u quá dài
+//        string formattedHoTen = formatHoTen(entry.hoTen, W_HO_TEN);
+//
+//        // 2. In thông tin t?ng quát c?a Gi?ng viên
+//        cout << right << setw(W_STT) << stt++ << "| "
+//             << left << setw(W_MA_GV) << entry.maGV << "| "
+//             << left << setw(W_HO_TEN) << formattedHoTen << "| "
+//             << right << setw(W_TONG_TC) << entry.tongTC << "| "
+//             << right << setw(W_TONG_TIET) << entry.tongTiet << " |" << endl;
+//        
+//        // 3. In Chi ti?t Danh sách các Môn h?c 
+//        const int PADDING_SPACE = W_STT + W_MA_GV + 4; 
+//        
+//        cout << left << setw(PADDING_SPACE) << "" << ">> CHI TIET MON HOC DA DAY:" << endl;
+//
+//        set<string> printedCourses;
+//        for (const auto& pair : entry.chiTietPhanCong) {
+//            string courseDetail = pair.first + " (" + pair.second + ")";
+//            if (printedCourses.find(courseDetail) == printedCourses.end()) {
+//                cout << left << setw(PADDING_SPACE + 2) << "" << "- " + courseDetail << endl; 
+//                printedCourses.insert(courseDetail);
+//            }
+//        }
+//        cout << std::setfill('-') << std::setw(TOTAL_WIDTH) << "-" << std::endl;
+//        cout << std::setfill(' ');
+//    }
+//    
+//    historyStack.push("Xuat bao cao thong ke");
+//}
+void xuatBaoCaoThongKe() {
+    using namespace std;
+    
+    cout << "\n--- CHUC NANG 6: XUAT BAO CAO THONG KE ---\n";
+    
+    // Kh?i t?o hàng d?i x? lý báo cáo
+    queue<string> reportQueue; 
+    
+    // Ð?y các yêu c?u báo cáo vào hàng d?i (Enqueue)
+    reportQueue.push("Theo Giang vien");
+    reportQueue.push("Theo Bo mon"); 
+
+    // Thu th?p d? li?u T?NG H?P t? BST m?t l?n
+    map<string, ReportEntry> reportMap;
+    collectReportData(rootPhieuBST, reportMap);
+    
+    if (reportMap.empty()) {
+        cout << ">> Khong co du lieu phan cong de xuat bao cao.\n";
+        return;
+    }
+    
+    // X? lý các yêu c?u báo cáo theo th? t? Queue (FIFO)
+    while (!reportQueue.empty()) {
+        string currentReportType = reportQueue.front(); // L?y yêu c?u d?u tiên
+        reportQueue.pop(); // Lo?i b? yêu c?u kh?i hàng d?i
+        
+        cout << "\n>> Dang xu ly bao cao: " << currentReportType << endl;
+
+        if (currentReportType == "Theo Giang vien") {
+            
+            // LOGIC BÁO CÁO THEO GI?NG VIÊN (Gi? nguyên)
+            vector<ReportEntry> finalReport;
+            for (map<string, ReportEntry>::const_iterator it = reportMap.begin(); it != reportMap.end(); ++it) {
+                finalReport.push_back(it->second);
+            }
+            std::sort(finalReport.begin(), finalReport.end(), compareReportEntries);
+
+            // Ð?nh nghia d? r?ng c?t 
+            const int W_STT = 4;
+            const int W_MA_GV = 8;
+            const int W_HO_TEN = 25; 
+            const int W_TONG_TC = 10;
+            const int W_TONG_TIET = 10;
+            const int TOTAL_WIDTH = W_STT + W_MA_GV + W_HO_TEN + W_TONG_TC + W_TONG_TIET + 10;
+            
+            // 1. In Header
+            cout << "\n[BAO CAO THONG KE THEO GIANG VIEN (Sap xep theo Tong tiet)]\n";
+            cout << std::setfill('-') << std::setw(TOTAL_WIDTH) << "-" << std::endl;
+            cout << std::setfill(' ');
+            
+            cout << left << setw(W_STT) << "STT" << "| " 
+                 << setw(W_MA_GV) << "Ma GV" << "| "
+                 << setw(W_HO_TEN) << "Ho Ten" << "| "
+                 << right << setw(W_TONG_TC) << "Tong TC" << "| "
+                 << right << setw(W_TONG_TIET) << "Tong Tiet" << " |" << endl;
+            
+            cout << std::setfill('-') << std::setw(TOTAL_WIDTH) << "-" << std::endl; 
+            cout << std::setfill(' '); 
+
+            int stt = 1;
+            for (const auto& entry : finalReport) {
+                // 2. In thông tin t?ng quát c?a Gi?ng viên 
+                string formattedHoTen = formatHoTen(entry.hoTen, W_HO_TEN);
+                cout << right << setw(W_STT) << stt++ << "| "
+                     << left << setw(W_MA_GV) << entry.maGV << "| "
+                     << left << setw(W_HO_TEN) << formattedHoTen << "| "
+                     << right << setw(W_TONG_TC) << entry.tongTC << "| "
+                     << right << setw(W_TONG_TIET) << entry.tongTiet << " |" << endl;
+                
+                // 3. In Chi ti?t Danh sách các Môn h?c 
+                const int PADDING_SPACE = W_STT + W_MA_GV + 4; 
+                cout << left << setw(PADDING_SPACE) << "" << ">> CHI TIET MON HOC DA DAY:" << endl;
+
+                set<string> printedCourses;
+                for (const auto& detailPair : entry.chiTietPhanCong) { // Ðã d?i tên bi?n l?p
+                    string courseDetail = detailPair.first + " (" + detailPair.second + ")";
+                    if (printedCourses.find(courseDetail) == printedCourses.end()) {
+                        cout << left << setw(PADDING_SPACE + 2) << "" << "- " + courseDetail << endl; 
+                        printedCourses.insert(courseDetail);
+                    }
+                }
+                cout << std::setfill('-') << std::setw(TOTAL_WIDTH) << "-" << std::endl;
+                cout << std::setfill(' ');
+            }
+        } else if (currentReportType == "Theo Bo mon") {
+            // LOGIC BÁO CÁO THEO B? MÔN (ÐÃ S?A L?I)
+            
+            // Map d? t?ng h?p d? li?u: <BoMon, <TongTC, TongTiet>>
+            // Khai báo rõ ràng std::pair (ho?c d?m b?o include <utility>)
+            map<string, std::pair<int, int>> boMonStats;
+
+            // Ð?i tên bi?n l?p t? 'pair' thành 'gvEntryPair' d? tránh l?i cú pháp
+            for (const auto& gvEntryPair : reportMap) { 
+                const string& maGV = gvEntryPair.first;
+                const ReportEntry& entry = gvEntryPair.second;
+                
+                // L?y tên B? môn c?a Gi?ng viên
+                // Gi? d?nh giangVienMap dã du?c kh?i t?o và có d? li?u
+                string boMonName = giangVienMap.count(maGV) ? giangVienMap.at(maGV).boMon : "Khong ro";
+                
+                // C?ng d?n t?ng TC và t?ng Ti?t cho B? môn dó
+                boMonStats[boMonName].first += entry.tongTC;
+                boMonStats[boMonName].second += entry.tongTiet;
+            }
+
+            // In Báo cáo Theo B? môn
+            cout << "\n[BAO CAO THONG KE THEO BO MON]\n";
+            
+            const int W_BOMON = 20;
+            const int W_TC_T = 10;
+            const int TOTAL_WIDTH_BM = W_BOMON + W_TC_T * 2 + 5;
+
+            cout << std::setfill('-') << std::setw(TOTAL_WIDTH_BM) << "-" << std::endl;
+            cout << std::setfill(' ');
+            
+            cout << left << setw(W_BOMON) << "BO MON" << "| " 
+                 << right << setw(W_TC_T) << "Tong TC" << "| "
+                 << right << setw(W_TC_T) << "Tong Tiet" << " |" << endl;
+            
+            cout << std::setfill('-') << std::setw(TOTAL_WIDTH_BM) << "-" << std::endl; 
+            cout << std::setfill(' '); 
+            
+            // Ð?i tên bi?n l?p t? 'pair' thành 'boMonPair'
+            for (const auto& boMonPair : boMonStats) { 
+                const string& boMon = boMonPair.first;
+                // S? d?ng std::pair rõ ràng
+                const std::pair<int, int>& stats = boMonPair.second; 
+                
+                cout << left << setw(W_BOMON) << boMon << "| "
+                     << right << setw(W_TC_T) << stats.first << "| "
+                     << right << setw(W_TC_T) << stats.second << " |" << endl;
+            }
+            cout << std::setfill('-') << std::setw(TOTAL_WIDTH_BM) << "-" << std::endl;
+            cout << std::setfill(' ');
+        }
+        // Thêm các lo?i báo cáo khác n?u c?n...
+    }
+    
+    historyStack.push("Xuat bao cao thong ke");
+}
+// -----------------------------------------------------------------
+// CHUC NANG 7: TRA CUU LICH HOC CUA MON HOC (KHÔNG Ð?I)
+// -----------------------------------------------------------------
+void traCuuLichHoc() {
+    string maMH;
+    cout << "\n--- CHUC NANG 7: TRA CUU LICH HOC CUA MOT MON HOC ---\n";
+    cout << "Nhap Ma Mon Hoc can tra cuu (nhan 'e' de thoat): ";
+    getline(cin, maMH);
+
+    if (maMH == "e" || maMH == "E") return;
+
+    if (monHocMap.find(maMH) == monHocMap.end()) {
+        cout << ">> [LOI]: Ma Mon Hoc " << maMH << " khong ton tai trong he thong.\n";
+        return;
+    }
+
+    stack<PhieuPhanCongNode*> nodeStack;
+    if (rootPhieuBST) nodeStack.push(rootPhieuBST);
+
+    vector<std::tuple<string, string, string, string>> ketQua; // <MaPhieu, MaLop, LichHoc, PhongHoc>
+    string tenMonHoc = monHocMap.at(maMH).tenMH;
+
+    while (!nodeStack.empty()) {
+        PhieuPhanCongNode* current = nodeStack.top();
+        nodeStack.pop();
+
+        if (current->right) nodeStack.push(current->right);
+        if (current->left) nodeStack.push(current->left);
+
+        PhieuPhanCong& p = current->data;
+        PhanCongNode* ct = p.headChiTiet;
+
+        while (ct) {
+            if (ct->maMH == maMH) {
+                if (lopHocMap.count(ct->maLop)) {
+                    const LopHoc& lh = lopHocMap.at(ct->maLop);
+                    ketQua.emplace_back(p.maPhieu, ct->maLop, lh.lichHoc, lh.phongHoc);
+                }
+            }
+            ct = ct->next;
+        }
+    }
+
+    if (ketQua.empty()) {
+        cout << ">> Mon hoc " << maMH << " hien chua co lich phan cong nao.\n";
+    } else {
+        cout << "\n[LICH HOC MON: " << tenMonHoc << " (" << maMH << ")]\n";
+        cout << "------------------------------------------------------------------\n";
+        cout << left << setw(10) << "Ma Phieu" << setw(10) << "Ma Lop" << setw(20) << "Lich Hoc" << setw(15) << "Phong Hoc" << endl;
+        cout << "------------------------------------------------------------------\n";
+
+        std::sort(ketQua.begin(), ketQua.end(), [](const std::tuple<string, string, string, string>& a, const std::tuple<string, string, string, string>& b) {
+            return std::get<1>(a) < std::get<1>(b); // Sap xep theo Ma Lop
+        });
+
+        for (const std::tuple<string, string, string, string>& entry : ketQua) {
+            cout << left << setw(10) << std::get<0>(entry)
+                 << setw(10) << std::get<1>(entry)
+                 << setw(20) << std::get<2>(entry)
+                 << setw(15) << std::get<3>(entry) << endl;
+        }
+        cout << "------------------------------------------------------------------\n";
+        historyStack.push("Tra cuu Lich hoc MH: " + maMH);
+    }
+}
+
+// -----------------------------------------------------------------
+// CHUC NANG 8: KIEM TRA LICH SU THAO TAC (KHÔNG Ð?I)
+// -----------------------------------------------------------------
+void inLichSuThaoTac() {
+    if (historyStack.empty()) {
+        cout << ">> Lich su thao tac rong.\n";
+        return;
+    }
+    cout << "\n--- CHUC NANG 8: LICH SU THAO TAC (5 thao tac gan nhat) ---\n";
+    stack<string> tempStack = historyStack;
+    vector<string> historyList;
+    int count = 0;
+    while (!tempStack.empty() && count < 5) {
+        historyList.push_back(tempStack.top());
+        tempStack.pop();
+        count++;
+    }
+
+    // In nguoc de thay thao tac gan nhat o cuoi
+    reverse(historyList.begin(), historyList.end());
+    for(size_t i = 0; i < historyList.size(); ++i) {
+        cout << i+1 << ". " << historyList[i] << endl;
+    }
+    cout << "---------------------------------------------\n";
+}
+
+// -----------------------------------------------------------------
+// CHUC NANG 9: XOA PHIEU PHAN CONG (KHÔNG Ð?I)
+// -----------------------------------------------------------------
+void xoaPhieuPhanCong() {
+    string maPhieu;
+    cout << "\n--- CHUC NANG 9: XOA PHIEU PHAN CONG (BST) ---\n";
+    cout << "Nhap Ma Phieu Phan Cong can xoa (nhan 'e' de thoat): ";
+    getline(cin, maPhieu);
+
+    if (maPhieu == "e" || maPhieu == "E") return;
+
+    PhieuPhanCongNode* node = searchPhieuBST(rootPhieuBST, maPhieu);
+
+    if (node) {
+        rootPhieuBST = deletePhieuBST(rootPhieuBST, maPhieu);
+        historyStack.push("Xoa Phieu PC: " + maPhieu);
+        cout << ">> DA XOA thanh cong Phieu Phan Cong: " << maPhieu << endl;
+    } else {
+        cout << ">> [LOI]: Khong tim thay Phieu Phan Cong co ma: " << maPhieu << endl;
+    }
+}
+
+// -----------------------------------------------------------------
+// CHUC NANG 10: IN THOI KHOA BIEU TONG HOP (KHÔNG Ð?I)
+// -----------------------------------------------------------------
+void inTKBChungTheoHocKy() {
+    string hocKyNamInput;
+    cout << "\n--- CHUC NANG 10: IN THOI KHOA BIEU CHUNG THEO HOC KY/NAM HOC ---\n";
+    cout << "Nhap Hoc Ky-Nam Hoc can in TKB (VD: HKI-2023, nhan 'e' de thoat): ";
+    getline(cin, hocKyNamInput);
+    if (hocKyNamInput == "e" || hocKyNamInput == "E") return;
+    if (!isHocKyNamFormatValid(hocKyNamInput)) {
+        cout << ">> [LOI]: Dinh dang Hoc Ky-Nam Hoc khong hop le (nen la HK..-YYYY). Thoat.\n";
+        return;
+    }
+    TKBToanTruong_SingleSheet.clear();
+    bool foundPhieu = false;
+    stack<PhieuPhanCongNode*> nodeStack;
+    if (rootPhieuBST) nodeStack.push(rootPhieuBST);
+    while (!nodeStack.empty()) {
+        PhieuPhanCongNode* current = nodeStack.top();
+        nodeStack.pop();
+        if (current->right) nodeStack.push(current->right);
+        if (current->left) nodeStack.push(current->left);
+        PhieuPhanCong& p = current->data;
+        if (p.hocKyNamHoc == hocKyNamInput) {
+            foundPhieu = true;
+            string maGV = p.maGV;
+            PhanCongNode* ct = p.headChiTiet;
+            while (ct) {
+                string maLop = ct->maLop;
+                string maMH = ct->maMH;
+
+                if (lopHocMap.count(maLop) && monHocMap.count(maMH) && giangVienMap.count(maGV)) {
+                    string lichHoc = lopHocMap[maLop].lichHoc;
+                    string phongHoc = lopHocMap[maLop].phongHoc;
+                    int ngay, tietStart, tietEnd;
+                    parseLichHoc(lichHoc, ngay, tietStart, tietEnd);
+                    BuoiHoc buoi = NONE;
+                    if (tietStart >= 1 && tietStart <= 5) buoi = SANG;
+                    else if (tietStart >= 6 && tietStart <= 10) buoi = CHIEU;
+
+                    if (buoi != NONE && ngay >= 2 && ngay <= 8) {
+                        TKBEntryBuoi& entry = TKBToanTruong_SingleSheet[ngay][buoi];
+                        if (!entry.tenMonHoc.empty()) {
+                            entry.tenMonHoc += "\n";
+                            entry.tenGiangVien += "\n";
+                            entry.phongHoc += "\n";
+                        }
+                        entry.tenMonHoc += monHocMap[maMH].tenMH + " (" + maLop + ")";
+                        entry.tenGiangVien += giangVienMap[maGV].hoTen;
+                        entry.phongHoc += phongHoc;
+                    }
+                }
+                ct = ct->next;
+            }
+        }
+    }
+    if (!foundPhieu || TKBToanTruong_SingleSheet.empty()) {
+        cout << ">> Khong tim thay du lieu phan cong trong Hoc Ky " << hocKyNamInput << " de tao TKB tong hop.\n";
+        return;
+    }
+
+    // In TKB (Ph?n trình bày)
+    cout << "\n=========================================================================================================\n";
+    cout << "  THOI KHOA BIEU TONG HOP HOC KY: " << hocKyNamInput << "\n";
+    cout << "=========================================================================================================\n";
+    cout << left << setw(10) << "| NGAY" << setw(40) << "| SANG (Tiet 1-5)" << setw(40) << "| CHIEU (Tiet 6-10)" << "|" << endl;
+    cout << "---------------------------------------------------------------------------------------------------------\n";
+    for (int i = 2; i <= 8; ++i) {
+        string ngayStr;
+        if (i == 2) ngayStr = "THU 2"; else if (i == 3) ngayStr = "THU 3";
+        else if (i == 4) ngayStr = "THU 4"; else if (i == 5) ngayStr = "THU 5";
+        else if (i == 6) ngayStr = "THU 6"; else if (i == 7) ngayStr = "THU 7";
+        else if (i == 8) ngayStr = "CN";
+        else continue;
+
+        const TKBEntryBuoi& sang = TKBToanTruong_SingleSheet.count(i) ? TKBToanTruong_SingleSheet.at(i)[SANG] : TKBEntryBuoi{};
+        const TKBEntryBuoi& chieu = TKBToanTruong_SingleSheet.count(i) ? TKBToanTruong_SingleSheet.at(i)[CHIEU] : TKBEntryBuoi{};
+
+        // Chia cac dòng thông tin thành vector string d? in da dòng
+        vector<string> finalSangLines, finalChieuLines;
+        auto splitLines = [](const string& text, vector<string>& lines) {
+            stringstream ss(text);
+            string segment;
+            while(getline(ss, segment, '\n')) lines.push_back(segment);
+        };
+        // Gom nhóm thông tin: Môn h?c (L?p), GV, Phòng
+        splitLines(sang.tenMonHoc, finalSangLines);
+        splitLines(sang.tenGiangVien.empty() ? "" : "GV: " + sang.tenGiangVien, finalSangLines);
+        splitLines(sang.phongHoc.empty() ? "" : "P: " + sang.phongHoc, finalSangLines);
+        splitLines(chieu.tenMonHoc, finalChieuLines);
+        splitLines(chieu.tenGiangVien.empty() ? "" : "GV: " + chieu.tenGiangVien, finalChieuLines);
+        splitLines(chieu.phongHoc.empty() ? "" : "P: " + chieu.phongHoc, finalChieuLines);
+        
+        // L?c b? các dòng tr?ng
+        finalSangLines.erase(std::remove_if(finalSangLines.begin(), finalSangLines.end(), 
+                                [](const string& s){ return s.empty() || s.find("GV: ") == 0 && s.length() == 4 || s.find("P: ") == 0 && s.length() == 3; }), finalSangLines.end());
+        finalChieuLines.erase(std::remove_if(finalChieuLines.begin(), finalChieuLines.end(), 
+                                [](const string& s){ return s.empty() || s.find("GV: ") == 0 && s.length() == 4 || s.find("P: ") == 0 && s.length() == 3; }), finalChieuLines.end());
+
+        int maxLines = max(finalSangLines.size(), finalChieuLines.size());
+        if (maxLines == 0) maxLines = 1;
+
+        for(int line = 0; line < maxLines; ++line) {
+            string currentNgay = (line == 0) ? ngayStr : "";
+            string sangText = (line < finalSangLines.size()) ? finalSangLines[line] : "";
+            string chieuText = (line < finalChieuLines.size()) ? finalChieuLines[line] : "";
+
+            cout << left << setw(10) << "| " + currentNgay
+                 << setw(40) << "| " + sangText
+                 << setw(40) << "| " + chieuText << "|" << endl;
+        }
+        cout << "---------------------------------------------------------------------------------------------------------\n";
+    }
+    historyStack.push("In TKB cho HK: " + hocKyNamInput);
+}
+
+// =================================================================
+// 6. DU LIEU MAU VA MAIN (ÐÃ ÐU?C THÊM)
+// =================================================================
+
+void initialData() {
+    GiangVien gv1; gv1.maGV = "GV001"; gv1.hoTen = "Nguyen Van An"; gv1.hocHam = "Thac si"; gv1.hocVi = "KS"; gv1.boMon = "CNTT"; themGiangVien(gv1);
+    GiangVien gv2; gv2.maGV = "GV002"; gv2.hoTen = "Tran Thi Binh"; gv2.hocHam = "Tien si"; gv2.hocVi = "TS"; gv2.boMon = "CNTT"; themGiangVien(gv2);
+    GiangVien gv3; gv3.maGV = "GV003"; gv3.hoTen = "Le Hong Cuong"; gv3.hocHam = "Thac si"; gv3.hocVi = "KS"; gv3.boMon = "Toan"; themGiangVien(gv3);
+
+    MonHoc mh1("CTDL01", "Cau truc du lieu", 3, 30, 15, "HKI-2023"); themMonHoc(mh1);
+    MonHoc mh2("OOP02", "Lap trinh huong doi tuong", 4, 45, 15, "HKI-2023"); themMonHoc(mh2);
+    MonHoc mh3("DSGT03", "Dai so va Giai tich", 3, 45, 0, "HKI-2023"); themMonHoc(mh3);
+
+    LopHoc lh1("D4D", "Thu 3 (1-3)", "A301"); themLopHoc(lh1);
+    LopHoc lh2("D1A", "Thu 2 (1-3)", "A205"); themLopHoc(lh2);
+    LopHoc lh3("D5Y", "Thu 4 (6-9)", "B101"); themLopHoc(lh3);
+    LopHoc lh4("D2B", "Thu 5 (1-3)", "A301"); themLopHoc(lh4);
+    LopHoc lh5("D4X", "Thu 6 (6-9)", "C105"); themLopHoc(lh5);
+    LopHoc lh6("D3C", "Thu 7 (1-3)", "A205"); themLopHoc(lh6);
+
+    // D? li?u Phi?u Phân Công (PPC)
+    PhieuPhanCong p1; p1.maPhieu = "PPC001"; p1.hocKyNamHoc = "HKI-2023"; p1.maGV = "GV001"; themPhieuPhanCong(p1);
+    PhieuPhanCong* curP1 = timPhieuTheoKey("PPC001");
+    if (curP1) {
+        themChiTiet(curP1, "GV001", "DSGT03", "D4D"); // 3TC, 45Tiet
+        themChiTiet(curP1, "GV001", "CTDL01", "D1A"); // 3TC, 45Tiet -> T?ng: 6TC, 90Tiet
+    }
+
+    PhieuPhanCong p2; p2.maPhieu = "PPC002"; p2.hocKyNamHoc = "HKI-2023"; p2.maGV = "GV002"; themPhieuPhanCong(p2);
+    PhieuPhanCong* curP2 = timPhieuTheoKey("PPC002");
+    if (curP2) {
+        themChiTiet(curP2, "GV002", "CTDL01", "D5Y"); // 3TC, 45Tiet
+        themChiTiet(curP2, "GV002", "OOP02", "D2B"); // 4TC, 60Tiet -> T?ng: 7TC, 105Tiet
+    }
+    
+    PhieuPhanCong p3; p3.maPhieu = "PPC003"; p3.hocKyNamHoc = "HKII-2024"; p3.maGV = "GV003"; themPhieuPhanCong(p3);
+    PhieuPhanCong* curP3 = timPhieuTheoKey("PPC003");
+    if (curP3) {
+        themChiTiet(curP3, "GV003", "DSGT03", "D4X"); // 3TC, 45Tiet
+        themChiTiet(curP3, "GV003", "DSGT03", "D3C"); // 3TC, 45Tiet -> T?ng: 6TC, 90Tiet
+    }
+
+    historyStack.push("Khoi tao du lieu mau");
+}
+
+void displayMenu() {
+    cout << "\n=================================================\n";
+    cout << "  CHUONG TRINH QUAN LY PHAN CONG GIANG DAY\n";
+    cout << "=================================================\n";
+    cout << "1. Nhap & Luu du lieu\n";
+    cout << "2. In Danh sach Giang Vien (DSLK Kep)\n";
+    cout << "3. In Danh sach Mon Hoc (Da duoc phan cong)\n"; 
+    cout << "4. In tat ca Phieu Phan Cong (BST)\n";
+    cout << "5. Tim kiem Phieu Phan Cong (BST)\n";
+    cout << "6. XUAT BAO CAO THONG KE (Queue FIFO)\n";
+    cout << "7. Tra cuu Lich Hoc cua Mon Hoc\n";
+    cout << "8. Kiem tra Lich su thao tac (Stack)\n";
+    cout << "9. Xoa Phieu Phan Cong (BST)\n";
+    cout << "10. In Thoi khoa bieu tong hop(BST))\n";
+    cout << "0. Thoat\n";
+    cout << "-------------------------------------------------\n";
+    cout << "Lua chon cua ban: ";
+}
+
+int main() {
+    initialData();
+    int choice;
+    do {
+        displayMenu();
+        if (!(cin >> choice)) {
+            cin.clear(); cin.ignore(10000, '\n'); choice = -1; 
+        }
+        cin.ignore(10000, '\n');
+
+        switch (choice) {
+            case 1: nhapDuLieuTongHop(); break;
+            case 2: inTatCaGiangVien(); break;
+            case 3: inDanhSachMonHoc(); break;
+            case 4: inTatCaPhieuBST(rootPhieuBST); break;
+            case 5: timPhieu(); break;
+            case 6: xuatBaoCaoThongKe(); break;
+            case 7: traCuuLichHoc(); break;
+            case 8: inLichSuThaoTac(); break;
+            case 9: xoaPhieuPhanCong(); break;
+            case 10: inTKBChungTheoHocKy(); break;
+            case 0: cout << "Dang thoat chuong trinh...\n"; break;
+            default: cout << "[LOI]: Lua chon khong hop le. Vui long chon lai.\n"; break;
+        }
+    } while (choice != 0);
+    
+  
+
+    return 0;
+}
